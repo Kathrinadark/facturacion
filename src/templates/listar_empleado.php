@@ -25,10 +25,9 @@ body {
 }
 
 .container {
-    margin-top: 10px;
+    margin-top: 40px;
     background-color: #fff0f6;
     padding: 30px;
-    padding-top: 10px;
     border-radius: 15px;
     box-shadow: 0 10px 25px rgba(255, 182, 193, 0.4);
 }
@@ -36,7 +35,7 @@ body {
 /* Título */
 .h2 {
     text-align: center;
-    margin-bottom: 5px;
+    margin-bottom: 30px;
     color: #d63384;
 }
 
@@ -44,7 +43,7 @@ body {
 .btn-contenedor {
     display: flex;
     justify-content: flex-end;
-    margin-bottom: 15px;
+    margin-bottom: 25px;
 }
 
 /* Botón de registro */
@@ -144,7 +143,7 @@ body {
                             <td>
                                 
                                 <a href="template.php?page=editar_empleado&amp;cedula=<?php echo urlencode($row['cedula']); ?>"class="btn btn-warning btn-sm">Editar</a>
-                                <a href="template.php?page=eliminar_empleado&cedula=<?php echo urlencode($row['cedula']); ?>" class="btn btn-danger btn-sm" onclick="return confirm('¿Estás seguro de eliminar este empleado?');">Eliminar</a> <!--cedula estaba escrito dos veces, "eliminar_empleado&cedula=cedula", por eso salía que no encontraba la cedula o había error allí-->
+                                <a href="template.php?page=eliminar_empleado.php?cedula=<?php echo urlencode($row['cedula']); ?>" class="btn btn-danger btn-sm" onclick="return confirm('¿Estás seguro de eliminar este empleado?');">Eliminar</a>
                             </td>
                         </tr>
                     <?php endwhile; ?>

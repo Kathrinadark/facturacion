@@ -1,0 +1,164 @@
+/* === Barra de búsqueda de cliente === */
+.barra-busqueda {
+    display: flex;
+    gap: 10px;
+    margin-bottom: 20px;
+    align-items: center;
+    flex-wrap: wrap;
+}
+
+.barra-busqueda input[type="text"] {
+    padding: 10px 14px;
+    width: 300px;
+    border: 1px solid #ccc;
+    border-radius: 6px;
+    font-size: 15px;
+    transition: border-color 0.3s ease;
+}
+
+.barra-busqueda input[type="text"]:focus {
+    outline: none;
+    border-color: #333;
+}
+
+.barra-busqueda button {
+    padding: 10px 16px;
+    background-color: #333;
+    color: white;
+    border: none;
+    border-radius: 6px;
+    font-size: 15px;
+    cursor: pointer;
+    transition: background-color 0.3s ease;
+}
+
+.barra-busqueda button:hover {
+    background-color: #000;
+}
+
+/* Contenedor principal centrado */
+.container-factura {
+    max-width: 1000px;
+    margin: 30px auto;
+    padding: 20px;
+    background-color: #f9f9f9;
+}
+
+/* Cliente en estilo horizontal */
+.cliente-info-horizontal {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 20px;
+    background: #f2f2f2;
+    padding: 16px 20px;
+    border-left: 4px solid #444;
+    border-radius: 8px;
+    margin-bottom: 30px;
+}
+
+.cliente-info-horizontal div {
+    font-size: 16px;
+    font-weight: 500;
+}
+
+.cliente-info-horizontal form {
+    margin-left: auto;
+}
+
+.cliente-info-horizontal button {
+    background-color: #dc3545;
+    color: #fff;
+    padding: 6px 14px;
+    border: none;
+    border-radius: 6px;
+    cursor: pointer;
+    transition: background-color 0.3s ease;
+}
+
+.cliente-info-horizontal button:hover {
+    background-color: #a70017;
+}
+
+/* Caja para el formulario de factura */
+.factura-box {
+    background: #fff;
+    padding: 25px;
+    border-radius: 10px;
+    box-shadow: 0 2px 10px rgba(0,0,0,0.08);
+}
+
+/* Títulos */
+.factura-box h3 {
+    margin-top: 0;
+    color: #333;
+}
+
+/* Fila de producto */
+.producto-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 10px;
+}
+
+.producto-row select,
+.producto-row input[type="number"] {
+    padding: 6px;
+    border: 1px solid #ccc;
+    border-radius: 4px;
+}
+
+.precio-unitario,
+.subtotal {
+    width: 70px;
+    display: inline-block;
+    text-align: right;
+    font-weight: bold;
+    color: #555;
+}
+
+.eliminar-producto {
+    background-color: #e74c3c;
+    color: white;
+    border: none;
+    padding: 4px 10px;
+    border-radius: 4px;
+    cursor: pointer;
+}
+
+.eliminar-producto:hover {
+    background-color: #c0392b;
+}
+
+/* Botones principales */
+#agregar-producto,
+#invoice-form button[type="submit"] {
+    background-color: #333;
+    color: white;
+    border: none;
+    padding: 8px 16px;
+    margin-top: 10px;
+    border-radius: 6px;
+    cursor: pointer;
+}
+
+#agregar-producto:hover,
+#invoice-form button[type="submit"]:hover {
+    background-color: #000;
+}
+
+/* Campos y selects */
+#modo_pago,
+#productos-container select,
+#productos-container input[type="number"] {
+    min-width: 180px;
+}
+
+/* Total */
+#total-factura {
+    font-weight: bold;
+    color: #000;
+    margin-left: 10px;
+}

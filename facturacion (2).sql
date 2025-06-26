@@ -3,7 +3,7 @@
 -- https://www.phpmyadmin.net/
 --
 -- Servidor: 127.0.0.1:3306
--- Tiempo de generación: 05-06-2025 a las 11:43:49
+-- Tiempo de generación: 24-06-2025 a las 12:30:07
 -- Versión del servidor: 9.1.0
 -- Versión de PHP: 8.3.14
 
@@ -106,13 +106,26 @@ CREATE TABLE IF NOT EXISTS `detalle_factura` (
   PRIMARY KEY (`id_detalle`),
   KEY `id_factura` (`id_factura`),
   KEY `id_producto` (`id_producto`)
-) ENGINE=MyISAM AUTO_INCREMENT=46 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+) ENGINE=MyISAM AUTO_INCREMENT=67 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 --
 -- Volcado de datos para la tabla `detalle_factura`
 --
 
 INSERT INTO `detalle_factura` (`id_detalle`, `id_factura`, `id_producto`, `cantidad`, `subtotal`) VALUES
+(58, 55, 2, 1, 300.00),
+(57, 54, 3, 12, 30000.00),
+(56, 54, 2, 6, 1800.00),
+(55, 53, 3, 12, 30000.00),
+(54, 53, 4, 4, 4800.00),
+(53, 53, 2, 12, 3600.00),
+(52, 52, 4, 12, 14400.00),
+(51, 52, 2, 12, 3600.00),
+(50, 51, 4, 15, 18000.00),
+(49, 51, 2, 12, 3600.00),
+(48, 50, 4, 15, 18000.00),
+(47, 50, 2, 12, 3600.00),
+(46, 50, 3, 12, 30000.00),
 (45, 49, 3, 11, 27500.00),
 (44, 49, 2, 12, 3600.00),
 (43, 48, 3, 14, 35000.00),
@@ -125,7 +138,15 @@ INSERT INTO `detalle_factura` (`id_detalle`, `id_factura`, `id_producto`, `canti
 (36, 45, 3, 12, 30000.00),
 (34, 44, 2, 7, 2100.00),
 (35, 45, 2, 12, 3600.00),
-(33, 44, 3, 8, 20000.00);
+(33, 44, 3, 8, 20000.00),
+(59, 55, 3, 144, 360000.00),
+(60, 56, 4, 1, 1200.00),
+(61, 56, 3, 1, 2500.00),
+(62, 56, 5, 1, 1.50),
+(63, 57, 3, 6, 15000.00),
+(64, 57, 5, 5, 7.50),
+(65, 58, 3, 2, 5000.00),
+(66, 58, 5, 112, 168.00);
 
 -- --------------------------------------------------------
 
@@ -145,7 +166,15 @@ CREATE TABLE IF NOT EXISTS `empleados` (
   PRIMARY KEY (`id_empleado`),
   UNIQUE KEY `uq_cedula` (`cedula`),
   UNIQUE KEY `uq_correo` (`correo`)
-) ENGINE=InnoDB AUTO_INCREMENT=8 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=19 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+--
+-- Volcado de datos para la tabla `empleados`
+--
+
+INSERT INTO `empleados` (`id_empleado`, `cedula`, `nombre`, `correo`, `contrasena`, `rol`, `fecha_registro`) VALUES
+(11, 1021674849, 'valery martinez', 'root@gmail.com', '1234567', 'administrador', '2025-06-05 14:36:20'),
+(18, 1021674847, 'Linda', 'admin@correo.com', '1234', 'cajero', '2025-06-21 21:18:30');
 
 -- --------------------------------------------------------
 
@@ -161,21 +190,25 @@ CREATE TABLE IF NOT EXISTS `factura` (
   `num_pago` int NOT NULL,
   `id_cliente` int NOT NULL,
   `estado` enum('anulada','valida') NOT NULL DEFAULT 'valida',
+  `total` decimal(10,0) NOT NULL,
+  `id_usuario` int DEFAULT NULL,
+  `id_empleado` int DEFAULT NULL,
   PRIMARY KEY (`id_factura`),
   KEY `num_pago` (`num_pago`),
   KEY `id_cliente` (`id_cliente`)
-) ENGINE=MyISAM AUTO_INCREMENT=50 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+) ENGINE=MyISAM AUTO_INCREMENT=59 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 --
 -- Volcado de datos para la tabla `factura`
 --
 
-INSERT INTO `factura` (`id_factura`, `monto`, `fecha_factura`, `num_pago`, `id_cliente`, `estado`) VALUES
-(47, 36400.00, '2025-05-23', 1, 7, 'valida'),
-(46, 19200.00, '2025-05-22', 4, 3, 'valida'),
-(45, 33600.00, '2025-05-22', 4, 3, 'valida'),
-(48, 53300.00, '2025-05-24', 4, 3, 'valida'),
-(49, 31100.00, '2025-06-05', 4, 3, 'valida');
+INSERT INTO `factura` (`id_factura`, `monto`, `fecha_factura`, `num_pago`, `id_cliente`, `estado`, `total`, `id_usuario`, `id_empleado`) VALUES
+(53, 38400.00, '2025-06-12', 4, 6, 'valida', 0, NULL, NULL),
+(54, 31800.00, '2025-06-12', 2, 6, 'valida', 0, NULL, NULL),
+(55, 360300.00, '2025-06-12', 1, 6, 'valida', 0, NULL, NULL),
+(56, 3701.50, '2025-06-20', 1, 6, 'valida', 0, NULL, NULL),
+(57, 15007.50, '2025-06-21', 3, 6, 'valida', 0, NULL, NULL),
+(58, 5168.00, '2025-06-21', 1, 4, 'valida', 0, NULL, NULL);
 
 -- --------------------------------------------------------
 
@@ -250,16 +283,17 @@ CREATE TABLE IF NOT EXISTS `producto` (
   `id_categoria` int NOT NULL,
   PRIMARY KEY (`id_producto`),
   KEY `fk_producto_categoria` (`id_categoria`)
-) ENGINE=InnoDB AUTO_INCREMENT=5 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=6 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 --
 -- Volcado de datos para la tabla `producto`
 --
 
 INSERT INTO `producto` (`id_producto`, `nombre`, `precio`, `stock`, `id_categoria`) VALUES
-(2, 'banano', 300, 55, 1),
-(3, 'MANZANA', 2500, 342, 1),
-(4, 'PAPA', 1200, 47, 2);
+(2, 'banano', 300, 0, 1),
+(3, 'MANZANA', 2500, 153, 1),
+(4, 'PAPA', 1200, 0, 2),
+(5, 'CEBOLLA', 1.5, 1116, 2);
 
 -- --------------------------------------------------------
 
