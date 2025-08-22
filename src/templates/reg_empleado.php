@@ -29,19 +29,19 @@ require 'conexion.php';
             border-radius: 4px;
         }
         .form-container input[type="submit"] {
-            background-color: #007bff;
+            background-color:rgb(12, 12, 12);
             color: white;
             border: none;
             padding: 10px;
             cursor: pointer;
         }
         .form-container input[type="submit"]:hover {
-            background-color: #0056b3;
+            background-color:rgb(12, 12, 12);
         }
         .form-container a {
             display: inline-block;
             margin-top: 10px;
-            color: #007bff;
+            color:rgb(13, 13, 14);
             text-decoration: none;
         }
         .form-container a:hover {
@@ -57,7 +57,7 @@ require 'conexion.php';
 <body>
     <div class="form-container">
         <h2>Registro de Empleados</h2>
-        <form id="Registroformg" action="template.php?page=reg_empleado1.php" method="POST">
+        <form id="Registroformg" action="template.php?page=reg_empleado1" method="POST">
             <label for="cedula">Cédula:</label>
             <input type="number" id="cedula" name="cedula" required>
 
@@ -79,9 +79,7 @@ require 'conexion.php';
           
             <input type="submit" value="Registrar empleado">
         </form>
-        <a href="template.php?page=listar_empleado.php">Ver lista de empleados</a>
+        <a href="template.php?page=listar_empleado">Ver lista de empleados</a>
     </div>
 </body>
 </html>
-
-

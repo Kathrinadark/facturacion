@@ -10,8 +10,7 @@ if ($conn->connect_error) {
     die("Conexión fallida: " . $conn->connect_error);
 }
 
-// Obtener opciones de clientes y métodos de pago
-$clientes = $conn->query("SELECT id_cliente, nombre FROM cliente");
+// Obtener métodos de pago
 $metodos = $conn->query("SELECT num_pago, nombre FROM modo_pago");
 
 // Procesar filtros
@@ -20,18 +19,23 @@ $parametros = [];
 $tipos = "";
 
 if ($_SERVER["REQUEST_METHOD"] === "GET") {
-    if (!empty($_GET["cliente_id"])) {
-        $filtros[] = "factura.id_cliente = ?";
-        $parametros[] = $_GET["cliente_id"];
-        $tipos .= "i";
+    // Filtro por búsqueda de cliente (nombre, correo u otro campo)
+    if (!empty($_GET["cliente_busqueda"])) {
+        $filtros[] = "(cliente.nombre LIKE ? OR cliente.correo LIKE ?)";
+        $busqueda = '%' . $_GET["cliente_busqueda"] . '%';
+        $parametros[] = $busqueda;
+        $parametros[] = $busqueda;
+        $tipos .= "ss";
     }
 
+    // Filtro por método de pago
     if (!empty($_GET["metodo_pago_id"])) {
         $filtros[] = "factura.num_pago = ?";
         $parametros[] = $_GET["metodo_pago_id"];
         $tipos .= "i";
     }
 
+    // Filtro por rango de fechas
     if (!empty($_GET["fecha_inicio"]) && !empty($_GET["fecha_fin"])) {
         $filtros[] = "factura.fecha_factura BETWEEN ? AND ?";
         $parametros[] = $_GET["fecha_inicio"];
@@ -68,7 +72,9 @@ if ($_SERVER["REQUEST_METHOD"] === "GET") {
         body { font-family: Arial, sans-serif; padding: 20px; }
         form { margin-bottom: 20px; }
         label { margin-right: 10px; }
-        table { border-collapse: collapse; width: 100%; }
+        input[type="text"], select, input[type="date"] { padding: 5px; margin-right: 10px; }
+        button { padding: 5px 10px; }
+        table { border-collapse: collapse; width: 100%; margin-top: 20px; }
         th, td { border: 1px solid #ccc; padding: 8px; text-align: left; }
         th { background-color: #f2f2f2; }
     </style>
@@ -76,15 +82,8 @@ if ($_SERVER["REQUEST_METHOD"] === "GET") {
 <body>
     <h2>Filtrar Facturas</h2>
     <form method="GET">
-        <label>Cliente:</label>
-        <select name="cliente_id">
-            <option value="">-- Todos --</option>
-            <?php while ($row = $clientes->fetch_assoc()): ?>
-                <option value="<?= $row['id_cliente'] ?>" <?= (isset($_GET['cliente_id']) && $_GET['cliente_id'] == $row['id_cliente']) ? 'selected' : '' ?>>
-                    <?= htmlspecialchars($row['nombre']) ?>
-                </option>
-            <?php endwhile; ?>
-        </select>
+        <label>Buscar Cliente:</label>
+        <input type="text" name="cliente_busqueda" placeholder="Nombre o correo" value="<?= $_GET['cliente_busqueda'] ?? '' ?>">
 
         <label>Método de Pago:</label>
         <select name="metodo_pago_id">

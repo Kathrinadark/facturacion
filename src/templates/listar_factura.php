@@ -1,37 +1,54 @@
 <?php
-$conn = new mysqli("localhost", "root", "", "facturacion");
-if ($conn->connect_error) {
-    die("Conexión fallida: " . $conn->connect_error);
-}
+if (session_status() === PHP_SESSION_NONE) session_start();
+$rol = $_SESSION['rol'] ?? '';
 
-$clientes = $conn->query("SELECT id_cliente, nombre FROM cliente");
+$conn = new mysqli("localhost", "root", "", "facturacion");
+if ($conn->connect_error) die("Conexión fallida: " . $conn->connect_error);
+
 $metodos = $conn->query("SELECT num_pago, nombre FROM modo_pago");
 
-$filtros = [];
+$ver_anuladas = isset($_GET['ver_anuladas']) && $_GET['ver_anuladas'] === '1';
+$filtros = $ver_anuladas ? ["factura.estado = 'anulada'"] : ["factura.estado != 'anulada'"];
+
 $parametros = [];
 $tipos = "";
 
-if ($_SERVER["REQUEST_METHOD"] === "GET") {
-    if (!empty($_GET["cliente_id"])) {
-        $filtros[] = "factura.id_cliente = ?";
-        $parametros[] = $_GET["cliente_id"];
-        $tipos .= "i";
-    }
+$por_pagina = 10;
+$pagina = isset($_GET['pagina']) && is_numeric($_GET['pagina']) ? (int)$_GET['pagina'] : 1;
+$inicio = ($pagina - 1) * $por_pagina;
 
+if ($_SERVER["REQUEST_METHOD"] === "GET") {
+    if (!empty($_GET["cliente_busqueda"])) {
+        $filtros[] = "(cliente.nombre LIKE ? OR cliente.email LIKE ?)";
+        $busqueda = '%' . $_GET["cliente_busqueda"] . '%';
+        $parametros[] = $busqueda;
+        $parametros[] = $busqueda;
+        $tipos .= "ss";
+    }
     if (!empty($_GET["metodo_pago_id"])) {
         $filtros[] = "factura.num_pago = ?";
         $parametros[] = $_GET["metodo_pago_id"];
         $tipos .= "i";
     }
-
-    if (!empty($_GET["fecha_inicio"]) && !empty($_GET["fecha_fin"])) {
-        $filtros[] = "factura.fecha_factura BETWEEN ? AND ?";
+    if (!empty($_GET["fecha_inicio"])) {
+        $filtros[] = "factura.fecha_factura = ?";
         $parametros[] = $_GET["fecha_inicio"];
-        $parametros[] = $_GET["fecha_fin"];
-        $tipos .= "ss";
+        $tipos .= "s";
     }
 
-    // ✅ CAMBIO: se agrega el nombre del cajero (empleado)
+    $count_sql = "
+        SELECT COUNT(*) AS total
+        FROM factura
+        JOIN cliente ON factura.id_cliente = cliente.id_cliente
+        JOIN modo_pago ON factura.num_pago = modo_pago.num_pago
+        LEFT JOIN empleados ON factura.id_empleado = empleados.id_empleado
+        WHERE " . implode(" AND ", $filtros);
+    $stmt_count = $conn->prepare($count_sql);
+    if (!empty($parametros)) $stmt_count->bind_param($tipos, ...$parametros);
+    $stmt_count->execute();
+    $total_filas = $stmt_count->get_result()->fetch_assoc()['total'];
+    $total_paginas = ceil($total_filas / $por_pagina);
+
     $sql = "
         SELECT factura.id_factura, factura.fecha_factura, factura.monto,
                cliente.nombre AS cliente, modo_pago.nombre AS metodo,
@@ -40,17 +57,17 @@ if ($_SERVER["REQUEST_METHOD"] === "GET") {
         JOIN cliente ON factura.id_cliente = cliente.id_cliente
         JOIN modo_pago ON factura.num_pago = modo_pago.num_pago
         LEFT JOIN empleados ON factura.id_empleado = empleados.id_empleado
-    ";
-
-    if (!empty($filtros)) {
-        $sql .= " WHERE " . implode(" AND ", $filtros);
-    }
-
-    $sql .= " ORDER BY factura.fecha_factura DESC";
-
-    $stmt = $conn->prepare($sql);
+        WHERE " . implode(" AND ", $filtros) . "
+        ORDER BY factura.fecha_factura DESC
+        LIMIT ?, ?";
     if (!empty($parametros)) {
-        $stmt->bind_param($tipos, ...$parametros);
+        $tipos_paginacion = $tipos . "ii";
+        $parametros_paginacion = array_merge($parametros, [$inicio, $por_pagina]);
+        $stmt = $conn->prepare($sql);
+        $stmt->bind_param($tipos_paginacion, ...$parametros_paginacion);
+    } else {
+        $stmt = $conn->prepare($sql);
+        $stmt->bind_param("ii", $inicio, $por_pagina);
     }
     $stmt->execute();
     $resultado = $stmt->get_result();
@@ -61,52 +78,89 @@ if ($_SERVER["REQUEST_METHOD"] === "GET") {
 <html lang="es">
 <head>
     <meta charset="UTF-8">
-    <title>Facturas</title>
+    <title>Lista de Facturas</title>
     <link href="../static/css/bootstrap.min.css" rel="stylesheet">
     <style>
         body {
-            background: linear-gradient(to bottom, #f0f8ff, #cceeff);
+            background: linear-gradient(to bottom, #f0f8ff, rgb(253, 253, 253));
             font-family: 'Segoe UI', sans-serif;
-            color: #003344;
+            color: rgb(12, 12, 12);
             margin: 0;
             padding: 0;
         }
 
         .container {
-            margin-top: 40px;
+            margin: 20px auto;
             background-color: #ffffff;
             padding: 30px;
             border-radius: 15px;
             box-shadow: 0 10px 25px rgba(0, 0, 0, 0.1);
+            width: 95%;
+            max-width: 1400px;
         }
 
         h2 {
             text-align: center;
             margin-bottom: 30px;
-            color: #007acc;
+            font-weight: bold;
+            color: rgb(0, 0, 0);
         }
 
-        .btn-contenedor {
+        .top-bar {
             display: flex;
-            justify-content: space-between;
-            align-items: center;
+            flex-wrap: wrap;
+            justify-content: center;
+            gap: 10px;
             margin-bottom: 25px;
         }
 
-        .boton-registro {
-            background: linear-gradient(135deg, #007acc, #00bfff);
-            color: white;
-            font-weight: bold;
-            border: none;
-            padding: 10px 20px;
-            border-radius: 12px;
-            text-decoration: none;
-            font-size: 14px;
+        .top-bar form {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 10px;
+            justify-content: center;
         }
 
-        .boton-registro:hover {
-            background: linear-gradient(135deg, #005f99, #0099cc);
-            transform: scale(1.05);
+        .top-bar input[type="text"],
+        .top-bar input[type="date"],
+        .top-bar select {
+            padding: 8px;
+            border-radius: 8px;
+            border: 1px solid #ccc;
+            min-width: 150px;
+        }
+
+        .top-bar .btn {
+            padding: 8px 14px;
+            border-radius: 8px;
+            font-size: 14px;
+            font-weight: bold;
+        }
+
+        .btn-dark {
+            background: linear-gradient(135deg, #000000, #2b2b2b);
+            color: white;
+            border: none;
+        }
+
+        .btn-dark:hover {
+            background: linear-gradient(135deg, #222, #444);
+        }
+
+        .btn-outline-danger {
+            background: linear-gradient(135deg, #000000, #2b2b2b);
+            border: 2px solidrgb(15, 15, 15);
+            color:rgb(247, 247, 247);
+            background-color: transparent;
+        }
+
+        
+        .btn-outline-danger:hover{
+            background: linear-gradient(135deg,rgb(226, 15, 15), #2b2b2b);;
+        }
+
+        .btn-success {
+            background: linear-gradient(135deg,rgb(7, 7, 7),rgb(5, 5, 5));
             color: white;
         }
 
@@ -118,7 +172,7 @@ if ($_SERVER["REQUEST_METHOD"] === "GET") {
         }
 
         .table thead {
-            background-color: #0099cc;
+            background-color: rgb(0, 0, 0);
             color: white;
         }
 
@@ -129,49 +183,41 @@ if ($_SERVER["REQUEST_METHOD"] === "GET") {
             font-size: 14px;
         }
 
-        form.filtro-form label {
-            margin-right: 10px;
+        .paginacion {
+            margin-top: 25px;
+            display: flex;
+            justify-content: center;
+            flex-wrap: wrap;
+            gap: 10px;
         }
 
-        form.filtro-form select, form.filtro-form input[type="date"] {
-            margin-right: 20px;
-            padding: 5px;
-            border-radius: 5px;
-            border: 1px solid #ccc;
-        }
-
-        .btn-filtro {
-            background-color: #007acc;
-            color: white;
-            border: none;
-            padding: 6px 12px;
+        .paginacion a {
+            padding: 8px 12px;
+            background-color: #e5e7eb;
             border-radius: 8px;
-            cursor: pointer;
+            text-decoration: none;
+            color: #111827;
+            font-weight: 500;
         }
 
-        .btn-filtro:hover {
-            background-color: #005f99;
+        .paginacion a.actual {
+            background-color: #111827;
+            color: white;
+            font-weight: bold;
         }
     </style>
 </head>
 <body>
-<div class="container">
-    <h2>Lista de Facturas</h2>
+<div class="container mt-4">
+    <h2>Lista de Facturas <?= $ver_anuladas ? '(Anuladas)' : '' ?></h2>
 
-    <div class="btn-contenedor">
-        <form method="GET" class="filtro-form">
+    <div class="top-bar">
+        <form method="GET">
             <input type="hidden" name="page" value="listar_factura">
-            <label>Cliente:</label>
-            <select name="cliente_id">
-                <option value="">Todos</option>
-                <?php while ($row = $clientes->fetch_assoc()): ?>
-                    <option value="<?= $row['id_cliente'] ?>" <?= (isset($_GET['cliente_id']) && $_GET['cliente_id'] == $row['id_cliente']) ? 'selected' : '' ?>>
-                        <?= htmlspecialchars($row['nombre']) ?>
-                    </option>
-                <?php endwhile; ?>
-            </select>
-
-            <label>Método de Pago:</label>
+            <?php if ($ver_anuladas): ?>
+                <input type="hidden" name="ver_anuladas" value="1">
+            <?php endif; ?>
+            <input type="text" name="cliente_busqueda" placeholder="Nombre o correo" value="<?= $_GET['cliente_busqueda'] ?? '' ?>">
             <select name="metodo_pago_id">
                 <option value="">Todos</option>
                 <?php while ($row = $metodos->fetch_assoc()): ?>
@@ -180,46 +226,61 @@ if ($_SERVER["REQUEST_METHOD"] === "GET") {
                     </option>
                 <?php endwhile; ?>
             </select>
-
-            <label>Día:</label>
             <input type="date" name="fecha_inicio" value="<?= $_GET['fecha_inicio'] ?? '' ?>">
-
-            <button type="submit" class="btn-filtro">Filtrar</button>
+            <button type="submit" class="btn btn-dark">Filtrar</button>
         </form>
-
-        <?php if (isset($_SESSION['rol']) && $_SESSION['rol'] === 'cajero'): ?>
-            <a href="?page=registrar_factura" class="boton-registro">Registrar nueva factura</a>
+        <a href="template.php?page=registrar_factura" class="btn btn-success">+ Nueva factura</a>
+        <?php if ($rol === 'administrador'): ?>
+            <a href="template.php?page=listar_factura<?= $ver_anuladas ? '' : '&ver_anuladas=1' ?>" class="btn btn-outline-danger">
+                <?= $ver_anuladas ? '← Volver a facturas' : 'Ver anuladas' ?>
+            </a>
         <?php endif; ?>
-
     </div>
 
     <?php if (isset($resultado) && $resultado->num_rows > 0): ?>
-        <table class="table table-bordered table-striped">
-            <thead>
+        <table class="table table-bordered text-center">
+            <thead class="table-dark">
                 <tr>
                     <th>ID</th>
                     <th>Cliente</th>
                     <th>Método</th>
                     <th>Fecha</th>
                     <th>Monto</th>
-                    <th>Cajero</th> <!-- ✅ NUEVA COLUMNA -->
+                    <th>Cajero</th>
+                    <?php if ($rol === 'administrador' && !$ver_anuladas): ?>
+                        <th>Acción</th>
+                    <?php endif; ?>
                 </tr>
             </thead>
             <tbody>
-                <?php while ($fila = $resultado->fetch_assoc()): ?>
+                <?php while ($f = $resultado->fetch_assoc()): ?>
                     <tr>
-                        <td><?= $fila['id_factura'] ?></td>
-                        <td><?= htmlspecialchars($fila['cliente']) ?></td>
-                        <td><?= htmlspecialchars($fila['metodo']) ?></td>
-                        <td><?= $fila['fecha_factura'] ?></td>
-                        <td>$<?= number_format($fila['monto'], 2) ?></td>
-                        <td><?= htmlspecialchars($fila['cajero'] ?? 'Desconocido') ?></td> <!-- ✅ MOSTRAR CAJERO -->
+                        <td><?= $f['id_factura'] ?></td>
+                        <td><?= htmlspecialchars($f['cliente']) ?></td>
+                        <td><?= htmlspecialchars($f['metodo']) ?></td>
+                        <td><?= $f['fecha_factura'] ?></td>
+                        <td><?= "COP $" . number_format($f['monto'], 0, ",", ".") ?></td>
+                        <td><?= htmlspecialchars($f['cajero'] ?? 'Desconocido') ?></td>
+                        <?php if ($rol === 'administrador' && !$ver_anuladas): ?>
+                            <td>
+                                <a href="template.php?page=anular_factura&id=<?= $f['id_factura'] ?>" 
+                                   onclick="return confirm('¿Deseas anular esta factura?')" 
+                                   title="Anular factura">🗑️</a>
+                            </td>
+                        <?php endif; ?>
                     </tr>
                 <?php endwhile; ?>
             </tbody>
         </table>
+
+        <div class="paginacion">
+            <?php for ($i = 1; $i <= $total_paginas; $i++): ?>
+                <a href="template.php?page=listar_factura&pagina=<?= $i ?><?= $ver_anuladas ? '&ver_anuladas=1' : '' ?><?= isset($_GET['cliente_busqueda']) ? '&cliente_busqueda=' . urlencode($_GET['cliente_busqueda']) : '' ?><?= isset($_GET['metodo_pago_id']) ? '&metodo_pago_id=' . urlencode($_GET['metodo_pago_id']) : '' ?><?= isset($_GET['fecha_inicio']) ? '&fecha_inicio=' . urlencode($_GET['fecha_inicio']) : '' ?>"
+                   class="<?= ($i == $pagina) ? 'actual' : '' ?>"><?= $i ?></a>
+            <?php endfor; ?>
+        </div>
     <?php else: ?>
-        <div class="alert alert-info mt-3">No se encontraron facturas con esos filtros.</div>
+        <div class="alert alert-warning">No se encontraron facturas.</div>
     <?php endif; ?>
 </div>
 <?php $conn->close(); ?>

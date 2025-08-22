@@ -17,9 +17,10 @@ if (isset($_GET['cedula'])) {
     $empleado = $resultado->fetch_assoc();
     $stmt->close();
 
-    if (!$empleado) {
-        $mensaje = "❌ Empleado no encontrado.";
+    if (!$empleado && $_SERVER["REQUEST_METHOD"] !== "POST") {
+    $mensaje = "❌ Empleado no encontrado.";
     }
+
 }
 
 // Procesar el formulario de edición
@@ -28,7 +29,7 @@ if ($_SERVER["REQUEST_METHOD"] == "POST" && isset($_POST['cedula'], $_POST['nomb
     $nombre = trim($_POST['nombre']);
     $correo = trim($_POST['correo']);
     $rol = trim($_POST['rol']);
-    $contrasena = !empty($_POST['contrasena']) ? password_hash(trim($_POST['contrasena']), PASSWORD_DEFAULT) : null;
+    $contrasena = !empty($_POST['contrasena']) ? trim($_POST['contrasena']) : null;
 
     // Validar formato de correo
     if (!filter_var($correo, FILTER_VALIDATE_EMAIL)) {
@@ -105,6 +106,28 @@ $mysqli->close();
         .form-container input[type="submit"]:hover {
             background-color: #0056b3;
         }
+        .alert {
+            padding: 10px;
+            border-radius: 4px;
+            margin-bottom: 10px;
+        }
+        .alert-info {
+            background-color: #d1ecf1;
+            color: #0c5460;
+        }
+        .alert-danger {
+            background-color: #f8d7da;
+            color: #721c24;
+        }
+        a.btn {
+            display: inline-block;
+            margin-top: 10px;
+            text-decoration: none;
+            padding: 10px 15px;
+            background: #6c757d;
+            color: white;
+            border-radius: 4px;
+        }
     </style>
 </head>
 <body>
@@ -113,8 +136,9 @@ $mysqli->close();
         <?php if ($mensaje): ?>
             <div class="alert alert-info"><?php echo $mensaje; ?></div>
         <?php endif; ?>
+
         <?php if ($empleado): ?>
-            <form action="editar_empleado.php" method="POST">
+            <form action="template.php?page=editar_empleado" method="POST">
                 <input type="hidden" name="cedula" value="<?php echo htmlspecialchars($empleado['cedula']); ?>">
                 
                 <label for="nombre">Nombre:</label>
@@ -135,9 +159,10 @@ $mysqli->close();
                 <input type="submit" value="Actualizar empleado">
             </form>
         <?php else: ?>
-            <div class="alert alert-danger">No se encontró el empleado.</div>
+            
         <?php endif; ?>
-        <a href="listar_empleados.php" class="btn btn-secondary mt-3">Volver a la lista</a>
+
+        <a href="template.php?page=listar_empleado" class="btn btn-secondary mt-3">Volver a la lista</a>
     </div>
 </body>
 </html>
