@@ -6,6 +6,7 @@ if ($rol !== 'administrador') {
     die("Acceso denegado.");
 }
 
+// Conexión a la base de datos
 $conn = new mysqli("localhost", "root", "", "facturacion");
 if ($conn->connect_error) die("Conexión fallida: " . $conn->connect_error);
 
@@ -106,80 +107,127 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
     <title>Registrar Cartera</title>
     <link href="../static/css/bootstrap.min.css" rel="stylesheet">
     <style>
+        /* ===== ESTILOS GENERALES ===== */
         body {
-            background-color: #eef1f6;
+            background: linear-gradient(135deg, #f8f9fa, #e9f9ee);
             font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
-            font-size: 1.1rem;
+            margin: 0;
+            padding: 0;
         }
-        .card {
-            border-radius: 20px;
-            box-shadow: 0 6px 20px rgba(0,0,0,0.15);
-            max-width: 700px;
-            width: 100%;
-            padding: 25px;
-        }
-        .card-header {
-            background: linear-gradient(135deg, #28a745, #218838);
-            color: white;
-            font-size: 1.6rem;
-            text-align: center;
-            border-radius: 15px 15px 0 0;
-            font-weight: bold;
-            padding: 15px;
-        }
-        .form-label {
-            font-weight: 500;
-        }
-        .btn-primary {
-            background-color: #28a745;
-            font-size: 1.1rem;
-            padding: 10px 0;
-            border: none;
-            transition: 0.3s ease-in-out;
-        }
-        .btn-primary:hover {
-            background-color: #1e7e34;
-        }
-        .btn-secondary {
-            font-size: 1.1rem;
-            padding: 10px 0;
-        }
-        .highlight-box {
-            background: #eafbea;
-            border-left: 6px solid #28a745;
-            padding: 15px 20px;
-            margin-bottom: 25px;
-            border-radius: 10px;
-        }
-        .highlight-box strong {
-            color: #155724;
-            font-size: 1.2rem;
-        }
+
         .container-center {
             display: flex;
             justify-content: center;
             align-items: center;
             min-height: 100vh;
+            padding: 20px;
+        }
+
+        /* ===== CARD ===== */
+        .card-custom {
+            background: #fff;
+            border-radius: 15px;
+            box-shadow: 0 6px 25px rgba(0,0,0,0.1);
+            max-width: 500px;
+            width: 100%;
+            overflow: hidden;
+            padding: 20px;
+            animation: fadeIn 0.6s ease-in-out;
+        }
+
+        /* ===== HEADER ===== */
+        .card-header-custom {
+            background: #28a745;
+            color: white;
+            text-align: center;
+            padding: 18px;
+            font-size: 1.6rem;
+            font-weight: bold;
+            letter-spacing: 1px;
+            margin: -20px -20px 20px -20px; /* Se expande a todo el ancho */
+        }
+
+        /* ===== INFO FACTURA ===== */
+        .highlight-box {
+            background: #eaf9f0;
+            border-left: 5px solid #28a745;
+            padding: 15px;
+            border-radius: 10px;
+            margin-bottom: 20px;
+        }
+        .highlight-box p {
+            margin: 8px 0;
+            font-size: 1rem;
+        }
+        .highlight-box strong {
+            color: #155724;
+        }
+
+        /* ===== FORMULARIO ===== */
+        .form-label {
+            font-weight: 600;
+            color: #333;
+        }
+        .form-control, .form-select {
+            padding: 10px;
+            border-radius: 8px;
+            border: 1px solid #ccc;
+            transition: all 0.2s ease-in-out;
+        }
+        .form-control:focus, .form-select:focus {
+            border-color: #28a745;
+            box-shadow: 0 0 5px rgba(40,167,69,0.5);
+        }
+
+        /* ===== BOTONES ===== */
+        .btn-primary, .btn-secondary {
+            width: 100%;
+            padding: 12px;
+            font-size: 1rem;
+            font-weight: bold;
+            border: none;
+            transition: 0.3s;
+            margin-top: 10px;
+        }
+        .btn-primary {
+            background: #28a745;
+        }
+        .btn-primary:hover {
+            background: #218838;
+        }
+        .btn-secondary {
+            background: #6c757d;
+        }
+        .btn-secondary:hover {
+            background: #5a6268;
+        }
+
+        /* ===== ANIMACIÓN ===== */
+        @keyframes fadeIn {
+            from {opacity: 0; transform: translateY(-10px);}
+            to {opacity: 1; transform: translateY(0);}
         }
     </style>
 </head>
 <body>
     <div class="container-center">
-        <div class="card">
-            <div class="card-header">
+        <div class="card-custom">
+            <div class="card-header-custom">
                 Registrar Cartera
             </div>
             <div class="card-body">
+                <!-- Información de la factura -->
                 <div class="highlight-box">
                     <p><strong>Factura #:</strong> <?= $factura['id_factura'] ?></p>
                     <p><strong>Cliente:</strong> <?= htmlspecialchars($factura['nombre']) ?></p>
                     <p><strong>Monto:</strong> COP $<?= number_format($factura['monto'], 2, ",", ".") ?></p>
                 </div>
 
+                <!-- Formulario -->
                 <form method="POST">
                     <div class="mb-3">
                         <label class="form-label">Tipo de Cartera</label>
-                        <select name="tipo" class="form-select form-select-lg" required>
+                        <select name="tipo" class="form-select" required>
                             <option value="">Seleccione</option>
                             <option value="Mensual">Mensual (2% interés)</option>
                             <option value="Quincenal">Quincenal (1% interés)</option>
@@ -188,18 +236,16 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
 
                     <div class="mb-3">
                         <label class="form-label">Número de Cuotas</label>
-                        <input type="number" name="numero_cuotas" class="form-control form-control-lg" required min="3" max="20">
+                        <input type="number" name="numero_cuotas" class="form-control" required min="3" max="20">
                     </div>
 
                     <div class="mb-3">
                         <label class="form-label">Fecha de Inicio</label>
-                        <input type="date" name="fecha_inicio" class="form-control form-control-lg" required>
+                        <input type="date" name="fecha_inicio" class="form-control" required>
                     </div>
 
-                    <div class="d-grid gap-3">
-                        <button type="submit" class="btn btn-primary">Registrar Cartera</button>
-                        <a href="template.php?page=listar_factura" class="btn btn-secondary">Cancelar</a>
-                    </div>
+                    <button type="submit" class="btn btn-primary">Registrar</button>
+                    <a href="template.php?page=listar_factura" class="btn btn-secondary">Cancelar</a>
                 </form>
             </div>
         </div>

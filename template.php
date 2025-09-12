@@ -88,6 +88,11 @@ $title = ucfirst($page) . " | Mi Facturación";
 
         <li><a href="template.php?page=productos" class="<?= $page == 'productos' ? 'active' : '' ?>"><i class="fas fa-box"></i> Productos</a></li>
         <li><a href="template.php?page=listar_factura" class="<?= $page == 'listar_factura' ? 'active' : '' ?>"><i class="fas fa-receipt"></i> Facturas</a></li>
+        <li>
+             <a href="template.php?page=listar_cartera" class="<?= $page == 'listar_cartera' ? 'active' : '' ?>">
+                <i class="fas fa-wallet"></i> Cartera
+             </a>
+        </li>
 
         <li class="dropdown">
             <a href="#"><i class="fas fa-cash-register"></i> Caja <i class="fas fa-caret-down"></i></a>

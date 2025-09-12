@@ -123,6 +123,16 @@ if (!$caja_abierta) {
             margin-bottom: 20px;
             font-size: 1.1em;
         }
+        #cartera_fields {
+    background: #f8f9fa;
+    padding: 20px;
+    border-radius: 8px;
+    margin-top: 20px;
+}
+#cartera_fields label {
+    font-weight: 600;
+    color: #2c3e50;
+}
     </style>
     
     <div class="alert-caja-cerrada">
@@ -186,6 +196,63 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $stmt = $pdo->prepare("INSERT INTO factura (monto, fecha_factura, num_pago, id_cliente, estado, id_empleado) VALUES (?, ?, ?, ?, 'valida', ?)");
         $stmt->execute([$total, date('Y-m-d'), $metodo_pago, $id_cliente, $id_empleado]);
         $id_factura_nueva = $pdo->lastInsertId();
+
+        // Crear registro en cartera automáticamente si es crédito
+$stmt = $pdo->prepare("SELECT nombre FROM modo_pago WHERE num_pago = ?");
+$stmt->execute([$metodo_pago]);
+$nombre_metodo = $stmt->fetchColumn();
+
+if (strtolower($nombre_metodo) === 'crédito') {
+    // Validar campos de cartera
+    $tipo = $_POST['tipo'] ?? '';
+    $numero_cuotas = isset($_POST['numero_cuotas']) ? intval($_POST['numero_cuotas']) : 0;
+    $fecha_inicio = $_POST['fecha_inicio'] ?? date('Y-m-d');
+
+    // Validaciones
+    if ($tipo === 'Mensual') {
+        if ($numero_cuotas < 3 || $numero_cuotas > 10) {
+            throw new Exception("Las cuotas mensuales deben estar entre 3 y 10.");
+        }
+        $interes = 0.02; // 2%
+    } elseif ($tipo === 'Quincenal') {
+        if ($numero_cuotas > 20) {
+            throw new Exception("Máximo 20 cuotas quincenales.");
+        }
+        $interes = 0.01; // 1%
+    } else {
+        throw new Exception("Tipo de cartera inválido.");
+    }
+
+    // Calcular intereses totales
+    $total_interes = $total * $interes * $numero_cuotas;
+    $total_pagar = $total + $total_interes;
+    $valor_cuota = $total_pagar / $numero_cuotas;
+
+    // Insertar en tabla cartera
+    $stmt = $pdo->prepare("INSERT INTO cartera (id_factura, id_cliente, monto_total, tipo, numero_cuotas, interes, fecha_inicio, estado, saldo_pendiente) 
+                           VALUES (?, ?, ?, ?, ?, ?, ?, 'activo', ?)");
+    $stmt->execute([$id_factura_nueva, $id_cliente, $total_pagar, $tipo, $numero_cuotas, $interes, $fecha_inicio, $total_pagar]);
+    $id_cartera = $pdo->lastInsertId();
+
+    // Insertar cuotas
+    for ($i = 1; $i <= $numero_cuotas; $i++) {
+        $fecha_vencimiento = ($tipo === 'Mensual')
+            ? date("Y-m-d", strtotime("+$i month", strtotime($fecha_inicio)))
+            : date("Y-m-d", strtotime("+".($i*15)." days", strtotime($fecha_inicio)));
+
+        $stmt = $pdo->prepare("INSERT INTO cuotas (id_cartera, numero_cuota, valor_cuota, interes_cuota, fecha_vencimiento, estado) 
+                               VALUES (?, ?, ?, ?, ?, 'pendiente')");
+        $interes_cuota = $valor_cuota * $interes;
+        $stmt->execute([$id_cartera, $i, $valor_cuota, $interes_cuota, $fecha_vencimiento]);
+    }
+
+    // Crear pagaré
+    $descripcion = "Pagaré generado automáticamente para la cartera #$id_cartera";
+    $stmt = $pdo->prepare("INSERT INTO pagare (id_cartera, id_cliente, fecha_emision, descripcion) 
+                           VALUES (?, ?, NOW(), ?)");
+    $stmt->execute([$id_cartera, $id_cliente, $descripcion]);
+}
+
         
         // Crear detalles de factura y actualizar stock
         foreach ($productos as $producto) {
@@ -561,6 +628,37 @@ if ($factura_creada && $id_factura_nueva > 0) {
             display: none;
         }
     }
+    .post-factura-actions {
+        text-align: center;
+        margin-top: 30px;
+        display: flex;
+        justify-content: center;
+        gap: 15px;
+    }
+
+    .post-factura-actions .btn {
+        padding: 12px 24px;
+        border-radius: 8px;
+        font-size: 16px;
+        font-weight: 600;
+        text-decoration: none;
+        transition: all 0.3s ease;
+    }
+
+    .post-factura-actions .btn-primary {
+        background: linear-gradient(135deg, #007bff, #0056b3);
+        color: white;
+    }
+
+    .post-factura-actions .btn-success {
+        background: linear-gradient(135deg, #28a745, #218838);
+        color: white;
+    }
+
+    .post-factura-actions .btn:hover {
+        transform: translateY(-2px);
+        box-shadow: 0 5px 15px rgba(0,0,0,0.2);
+    }
 </style>
 
 <div class="container">
@@ -588,65 +686,85 @@ if ($factura_creada && $id_factura_nueva > 0) {
         <?php endif; ?>
         
         <?php if (!$factura_creada): ?>
-        <!-- FORMULARIO DE CREACIÓN -->
-        <form method="POST" id="facturaForm">
-            <div class="form-grid">
-                <div class="form-group">
-                    <label for="cliente_search">👤 Cliente</label>
-                    <div class="autocomplete-container">
-                        <input type="text" id="cliente_search" class="form-control" placeholder="Buscar cliente por nombre, apellido o cédula..." required>
-                        <div class="autocomplete-suggestions" id="cliente_suggestions"></div>
-                        <input type="hidden" name="id_cliente" id="id_cliente" required>
-                    </div>
-                </div>
-                
-                <div class="form-group">
-                    <label for="metodo_pago">💳 Método de Pago</label>
-                    <select name="metodo_pago" id="metodo_pago" class="form-control" required>
-                        <option value="">Seleccionar método</option>
-                        <?php foreach ($modos_pago as $modo): ?>
-                            <option value="<?= $modo['num_pago'] ?>">
-                                <?= htmlspecialchars($modo['nombre']) ?>
-                            </option>
-                        <?php endforeach; ?>
-                    </select>
-                </div>
-                
-                <div class="form-group">
-                    <label>👨‍💼 Empleado</label>
-                    <input type="text" class="form-control" value="<?= htmlspecialchars($_SESSION['nombre'] ?? 'Usuario Actual') ?>" readonly>
-                    <small style="color: #666;">ID: <?= $_SESSION['id_empleado'] ?></small>
-                </div>
+       <!-- FORMULARIO DE CREACIÓN -->
+<form method="POST" id="facturaForm">
+    <div class="form-grid">
+    <div class="form-group">
+        <label for="cliente_search">👤 Cliente</label>
+        <div class="autocomplete-container">
+            <input type="text" id="cliente_search" class="form-control" placeholder="Buscar cliente por nombre, apellido o cédula..." required>
+            <div class="autocomplete-suggestions" id="cliente_suggestions"></div>
+            <input type="hidden" name="id_cliente" id="id_cliente" required>
+        </div>
+    </div>
+    
+    <div class="form-group metodo-pago-group">
+        <label for="metodo_pago">💳 Método de Pago</label>
+        <select name="metodo_pago" id="metodo_pago" class="form-control" required>
+            <option value="">Seleccionar método</option>
+            <?php foreach ($modos_pago as $modo): ?>
+                <option value="<?= $modo['num_pago'] ?>">
+                    <?= htmlspecialchars($modo['nombre']) ?>
+                </option>
+            <?php endforeach; ?>
+        </select>
+        <!-- Nested Cartera Fields -->
+        <div id="cartera_fields" class="cartera-fields" style="display: none;">
+            <div class="form-group">
+                <label for="tipo">Tipo de Cartera</label>
+                <select name="tipo" id="tipo" class="form-control">
+                    <option value="">Seleccione</option>
+                    <option value="Mensual">Mensual (2% interés)</option>
+                    <option value="Quincenal">Quincenal (1% interés)</option>
+                </select>
             </div>
-            
-            <div class="productos-section">
-                <h3>🛍️ Productos</h3>
-                <div id="productos-container">
-                    <div class="producto-item">
-                        <div class="autocomplete-container">
-                            <input type="text" class="producto-search form-control" placeholder="Buscar producto por nombre..." required>
-                            <div class="autocomplete-suggestions producto-suggestions"></div>
-                            <input type="hidden" class="producto-id" name="producto[]" required>
-                        </div>
-                        <input type="number" name="cantidad[]" class="cantidad-input form-control" placeholder="Cantidad" min="1" required>
-                        <input type="text" class="subtotal-display form-control" readonly placeholder="Subtotal">
-                        <button type="button" class="btn btn-danger" onclick="eliminarProducto(this)">🗑️</button>
-                    </div>
+            <div class="form-group">
+                <label for="numero_cuotas">Número de Cuotas</label>
+                <input type="number" name="numero_cuotas" id="numero_cuotas" class="form-control" min="3" max="20">
+            </div>
+            <div class="form-group">
+                <label for="fecha_inicio">Fecha de Inicio</label>
+                <input type="date" name="fecha_inicio" id="fecha_inicio" class="form-control">
+            </div>
+        </div>
+    </div>
+    
+    <div class="form-group">
+        <label>👨‍💼 Empleado</label>
+        <input type="text" class="form-control" value="<?= htmlspecialchars($_SESSION['nombre'] ?? 'Usuario Actual') ?>" readonly>
+        <small style="color: #666;">ID: <?= $_SESSION['id_empleado'] ?></small>
+    </div>
+</div>
+    
+    <!-- Resto del formulario (productos, total, etc.) permanece igual -->
+    <div class="productos-section">
+        <h3>🛍️ Productos</h3>
+        <div id="productos-container">
+            <div class="producto-item">
+                <div class="autocomplete-container">
+                    <input type="text" class="producto-search form-control" placeholder="Buscar producto por nombre..." required>
+                    <div class="autocomplete-suggestions producto-suggestions"></div>
+                    <input type="hidden" class="producto-id" name="producto[]" required>
                 </div>
-                <button type="button" class="btn btn-primary" onclick="agregarProducto()">➕ Agregar Producto</button>
+                <input type="number" name="cantidad[]" class="cantidad-input form-control" placeholder="Cantidad" min="1" required>
+                <input type="text" class="subtotal-display form-control" readonly placeholder="Subtotal">
+                <button type="button" class="btn btn-danger" onclick="eliminarProducto(this)">🗑️</button>
             </div>
-            
-            <div class="total-display">
-                <h3>💰 Total: $<span id="total-display">0</span></h3>
-            </div>
-            
-            <input type="hidden" name="total" id="total-input">
-            <input type="hidden" name="productos" id="productos-input">
-            
-            <div class="actions">
-                <button type="submit" class="btn btn-success">✅ Crear Factura</button>
-            </div>
-        </form>
+        </div>
+        <button type="button" class="btn btn-primary" onclick="agregarProducto()">➕ Agregar Producto</button>
+    </div>
+    
+    <div class="total-display">
+        <h3>💰 Total: $<span id="total-display">0</span></h3>
+    </div>
+    
+    <input type="hidden" name="total" id="total-input">
+    <input type="hidden" name="productos" id="productos-input">
+    
+    <div class="actions">
+        <button type="submit" class="btn btn-success">✅ Crear Factura</button>
+    </div>
+</form>
         
         <?php else: ?>
         <!-- MOSTRAR FACTURA CREADA -->
@@ -698,10 +816,21 @@ if ($factura_creada && $id_factura_nueva > 0) {
                 <h3>💰 TOTAL: $<?= number_format($factura_detalle['monto'], 0, ',', '.') ?></h3>
             </div>
             
-            <div class="actions">
-                <button onclick="window.print()" class="btn btn-primary">🖨️ Imprimir</button>
-                <a href="<?= $_SERVER['PHP_SELF'] ?>" class="btn btn-success">➕ Nueva Factura</a>
-            </div>
+            <div class="post-factura-actions">
+            <?php if ($factura_detalle['metodo_pago'] === 'Crédito'): ?>
+            <!-- Botón Crear Cartera SOLO si el método de pago es crédito -->
+            <a href="template.php?page=registrar_cartera&id_factura=<?= $id_factura_nueva ?>" 
+            class="btn btn-primary" 
+            title="Crear cartera para esta factura">💰 Crear Cartera</a>
+            <?php endif; ?>
+
+            <!-- Botón Nueva Factura -->
+            <a href="template.php?page=registrar_factura" 
+       class="btn btn-success" 
+       title="Volver a crear otra factura">➕ Nueva Factura</a>
+    <!-- Botón Imprimir -->
+    <button onclick="window.print()" class="btn btn-primary">🖨️ Imprimir</button>
+
         </div>
         <?php endif; ?>
     </div>
@@ -1007,4 +1136,23 @@ if ($factura_creada && $id_factura_nueva > 0) {
             this.style.transform = 'translateY(0)';
         });
     });
+    // Toggle cartera fields based on payment method
+document.getElementById('metodo_pago').addEventListener('change', function() {
+    const carteraFields = document.getElementById('cartera_fields');
+    const metodoPago = this.options[this.selectedIndex].text.toLowerCase();
+    
+    if (metodoPago === 'crédito') {
+        carteraFields.style.display = 'block';
+        // Hacer los campos requeridos
+        document.getElementById('tipo').required = true;
+        document.getElementById('numero_cuotas').required = true;
+        document.getElementById('fecha_inicio').required = true;
+    } else {
+        carteraFields.style.display = 'none';
+        // Quitar requerimiento
+        document.getElementById('tipo').required = false;
+        document.getElementById('numero_cuotas').required = false;
+        document.getElementById('fecha_inicio').required = false;
+    }
+});
 </script>

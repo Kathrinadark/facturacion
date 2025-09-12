@@ -70,7 +70,7 @@ $resultado = $mysqli->query($sql);
 </head>
 <body>
 <div class="container">
-    <h2>Métodos de Pago Registrados</h2>
+    <h2>Métodos de Pago y Cartera</h2>
 
     <div class="text-end mb-3">
         <a href="template.php?page=registrar_mpago" class="btn-crear">+ Nuevo Método</a>

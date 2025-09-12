@@ -262,23 +262,27 @@ if ($_SERVER["REQUEST_METHOD"] === "GET") {
                         <td><?= $f['fecha_factura'] ?></td>
                         <td><?= "COP $" . number_format($f['monto'], 0, ",", ".") ?></td>
                         <td><?= htmlspecialchars($f['cajero'] ?? 'Desconocido') ?></td>
+
                         <?php if ($rol === 'administrador' && !$ver_anuladas): ?>
                             <td>
-                                <!-- Botón Cartera -->
-                                <a href="template.php?page=registrar_cartera&id_factura=<?= $f['id_factura'] ?>" 
-                                   class="btn btn-sm btn-primary" 
-                                   title="Crear cartera para esta factura">💰 Cartera</a>
+                                <!-- Botón Cartera SOLO si en_cartera = 1 -->
+                                <?php if (isset($f['en_cartera']) && $f['en_cartera'] == 1): ?>
+                                    <a href="template.php?page=registrar_cartera&id_factura=<?= $f                     ['id_factura'] ?>" 
+                                    class="btn btn-sm btn-primary" 
+                                    title="Crear cartera para esta factura">💰 Cartera</a>
+                                <?php endif; ?>
 
                                 <!-- Botón Anular -->
                                 <a href="template.php?page=anular_factura&id=<?= $f['id_factura'] ?>" 
-                                   class="btn btn-sm btn-danger"
-                                   onclick="return confirm('¿Deseas anular esta factura?')" 
-                                   title="Anular factura">🗑️ Anular</a>
+                                class="btn btn-sm btn-danger"
+                                onclick="return confirm('¿Deseas anular esta factura?')" 
+                                title="Anular factura">🗑 Anular</a>
                             </td>
                         <?php endif; ?>
                     </tr>
                 <?php endwhile; ?>
             </tbody>
+
         </table>
 
         <div class="paginacion">
