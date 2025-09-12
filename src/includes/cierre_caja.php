@@ -1,267 +1,317 @@
 <?php
-if (session_status() === PHP_SESSION_NONE) {
-    session_start();
-}
+if (session_status() === PHP_SESSION_NONE) session_start();
 
-if (!isset($_SESSION['rol']) || $_SESSION['rol'] !== 'administrador') {
-    echo "<script>alert('Acceso denegado. Solo para administradores.'); window.location='template.php?page=dashboard';</script>";
-    exit();
-}
+
+
+date_default_timezone_set('America/Bogota');
 
 $conn = new mysqli("localhost", "root", "", "facturacion");
-if ($conn->connect_error) {
-    die("Error: " . $conn->connect_error);
-}
+if ($conn->connect_error) die("Error de conexión: " . $conn->connect_error);
 
-// 🚨 GUARDAR CIERRE
-if ($_SERVER["REQUEST_METHOD"] === "POST" && isset($_POST['guardar_cierre'])) {
-    $id_empleado_cierre = $_POST['id_empleado_cierre'];
-    $fecha_cierre = $_POST['fecha_cierre'];
-    $total_cierre = $_POST['total_cierre'];
-    $cantidad_cierre = $_POST['cantidad_cierre'];
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['cerrar_caja_total'])) {
+    $idEmpleado = intval($_POST['id_empleado']);
+    $fecha = $_POST['fecha'];
 
-    $verifica = $conn->prepare("SELECT id_cierre FROM cierre_caja WHERE id_empleado = ? AND fecha = ?");
-    $verifica->bind_param("is", $id_empleado_cierre, $fecha_cierre);
-    $verifica->execute();
-    $verifica->store_result();
-
-    if ($verifica->num_rows === 0) {
-        $guardar = $conn->prepare("INSERT INTO cierre_caja (id_empleado, fecha, total, cantidad_facturas) VALUES (?, ?, ?, ?)");
-        $guardar->bind_param("isdi", $id_empleado_cierre, $fecha_cierre, $total_cierre, $cantidad_cierre);
-        $guardar->execute();
-        echo "<script>alert('✅ Cierre de caja guardado con éxito.'); window.location='template.php?page=cierre_caja';</script>";
-        exit();
-    } else {
-        echo "<script>alert('⚠️ Ya se hizo el cierre para ese cajero ese día.');</script>";
-    }
-}
-
-// 🔍 Obtener filtros
-$fecha = $_GET['fecha'] ?? date('Y-m-d');
-$id_empleado = $_GET['id_empleado'] ?? '';
-
-// Cajeros
-$empleados = $conn->query("SELECT id_empleado, nombre FROM empleados ORDER BY nombre ASC");
-
-// Si se seleccionó cajero y fecha
-$total = 0;
-$cantidad = 0;
-$facturas = [];
-
-if ($id_empleado && $fecha) {
-    $stmt = $conn->prepare("
-        SELECT f.id_factura, f.fecha_factura, f.monto, c.nombre AS cliente
-        FROM factura f
-        JOIN cliente c ON f.id_cliente = c.id_cliente
-        WHERE f.id_empleado = ? AND f.fecha_factura = ?
-        ORDER BY f.id_factura DESC
+    // Calcular total ventas del día para este empleado
+    $resFacturas = $conn->query("
+        SELECT COUNT(*) AS cantidad, SUM(monto) AS total
+        FROM factura
+        WHERE id_empleado = $idEmpleado AND DATE(fecha_factura) = '$fecha'
     ");
-    $stmt->bind_param("is", $id_empleado, $fecha);
-    $stmt->execute();
-    $resultado = $stmt->get_result();
+    $factData = $resFacturas->fetch_assoc();
+    $total = $factData['total'] ?? 0;
+    $cantidad = $factData['cantidad'] ?? 0;
 
-    while ($row = $resultado->fetch_assoc()) {
-        $facturas[] = $row;
-        $total += $row['monto'];
-        $cantidad++;
+    // Insertar en cierre_caja
+    $conn->query("
+        INSERT INTO cierre_caja (id_empleado, fecha, total, cantidad_facturas)
+        VALUES ($idEmpleado, '$fecha', $total, $cantidad)
+    ");
+
+    // Actualizar la caja como cerrada
+    $conn->query("
+        UPDATE caja
+        SET estado = 'cerrada', fecha_cierre = NOW(), monto_cierre = $total
+        WHERE id_empleado = $idEmpleado AND DATE(fecha_apertura) = '$fecha'
+    ");
+
+    echo "<script src='https://cdn.jsdelivr.net/npm/sweetalert2@11'></script>
+    <script>
+    Swal.fire({
+        title: '✅ Cierre de caja exitoso',
+        text: 'La caja ha sido cerrada correctamente.',
+        icon: 'success',
+        confirmButtonText: 'OK'
+    }).then(() => {
+        window.location.href = 'template.php?page=cierre_caja';
+    });
+    </script>";
+    exit;
+}
+
+
+$fecha = $_GET['fecha'] ?? date('Y-m-d');
+
+$cierres_por_cajero = [];
+$totales_generales = [];
+$total_general = 0;
+
+$consulta = $conn->query("
+    SELECT f.id_factura, e.id_empleado, e.nombre AS cajero, m.nombre AS metodo, f.monto, c.nombre AS cliente
+    FROM factura f
+    JOIN empleados e ON f.id_empleado = e.id_empleado
+    JOIN modo_pago m ON f.num_pago = m.num_pago
+    JOIN cliente c ON f.id_cliente = c.id_cliente
+    WHERE DATE(f.fecha_factura) = '$fecha'
+    ORDER BY e.nombre, m.nombre
+");
+
+while ($row = $consulta->fetch_assoc()) {
+    $id_empleado = $row['id_empleado'];
+    $cajero = $row['cajero'];
+    $metodo = $row['metodo'];
+    $monto = (float)$row['monto'];
+    $cliente = $row['cliente'];
+    $id_factura = $row['id_factura'];
+
+    $detalle_res = $conn->query("
+        SELECT p.nombre, df.cantidad, df.subtotal
+        FROM detalle_factura df
+        JOIN producto p ON df.id_producto = p.id_producto
+        WHERE df.id_factura = $id_factura
+    ");
+    $productos = [];
+    while ($d = $detalle_res->fetch_assoc()) {
+        $productos[] = $d;
     }
+
+    $cierres_por_cajero[$cajero]['id_empleado'] = $id_empleado;
+    $cierres_por_cajero[$cajero]['metodos'][$metodo]['total'] =
+        ($cierres_por_cajero[$cajero]['metodos'][$metodo]['total'] ?? 0) + $monto;
+    $cierres_por_cajero[$cajero]['metodos'][$metodo]['facturas'][] = [
+        'id' => $id_factura,
+        'cliente' => $cliente,
+        'monto' => $monto,
+        'productos' => $productos
+    ];
+    $cierres_por_cajero[$cajero]['total'] = ($cierres_por_cajero[$cajero]['total'] ?? 0) + $monto;
+
+    $totales_generales[$metodo] = ($totales_generales[$metodo] ?? 0) + $monto;
+    $total_general += $monto;
 }
 ?>
 
-<!DOCTYPE html>
-<html lang="es">
-<head>
-    <meta charset="UTF-8">
-    <title>Cierre de Caja</title>
-    <link href="src/static/css/bootstrap.min.css" rel="stylesheet">
-    <style>
-        body {
-            background: #f8f9fa;
-            font-family: 'Segoe UI', sans-serif;
-        }
+<div class="contenedor">
+    <h2>Cierre de Caja - <?= $fecha ?></h2><br>
 
-        .container {
-            max-width: 1000px;
-            margin: 40px auto;
-            background: white;
-            padding: 30px;
-            border-radius: 15px;
-            box-shadow: 0 8px 20px rgba(0,0,0,0.1);
-        }
-
-        h2 {
-            text-align: center;
-            color: #007acc;
-            margin-bottom: 30px;
-        }
-
-        .filtros {
-            display: flex;
-            flex-wrap: wrap;
-            gap: 15px;
-            margin-bottom: 25px;
-            justify-content: center;
-        }
-
-        .filtros select, .filtros input[type="date"] {
-            padding: 8px 12px;
-            border-radius: 6px;
-            border: 1px solid #ccc;
-            min-width: 200px;
-        }
-
-        .filtros button {
-            background-color: #007acc;
-            color: white;
-            border: none;
-            border-radius: 6px;
-            padding: 8px 16px;
-            cursor: pointer;
-        }
-
-        .filtros button:hover {
-            background-color: #005f99;
-        }
-
-        table {
-            width: 100%;
-            border-collapse: collapse;
-            margin-top: 15px;
-        }
-
-        table thead {
-            background-color: #333;
-            color: white;
-        }
-
-        table th, table td {
-            padding: 10px;
-            text-align: center;
-        }
-
-        table tbody tr:nth-child(even) {
-            background-color: #f2f2f2;
-        }
-
-        .total {
-            text-align: right;
-            margin-top: 20px;
-            font-size: 18px;
-            font-weight: bold;
-        }
-
-        .btn-confirmar {
-            margin-top: 20px;
-            background-color: #28a745;
-            color: white;
-            padding: 10px 20px;
-            border: none;
-            border-radius: 6px;
-            cursor: pointer;
-        }
-
-        .btn-confirmar:hover {
-            background-color: #1e7e34;
-        }
-    </style>
-</head>
-
-<body>
-<div class="container">
-    <h2>Cierre de Caja</h2>
-
-    <form method="GET" class="filtros">
+    <form method="GET" class="form-filtro">
         <input type="hidden" name="page" value="cierre_caja">
-        <select name="id_empleado" required>
-            <option value="">-- Seleccionar Cajero --</option>
-            <?php while ($emp = $empleados->fetch_assoc()): ?>
-                <option value="<?= $emp['id_empleado'] ?>" <?= ($emp['id_empleado'] == $id_empleado) ? 'selected' : '' ?>>
-                    <?= htmlspecialchars($emp['nombre']) ?>
-                </option>
-            <?php endwhile; ?>
-        </select>
-
+        <label>Fecha:</label>
         <input type="date" name="fecha" value="<?= $fecha ?>" required>
-        <button type="submit">Consultar</button>
+        <button>Consultar</button>
     </form>
 
-    <?php if ($facturas): ?>
-        <table>
-            <thead>
-                <tr>
-                    <th>Factura #</th>
-                    <th>Cliente</th>
-                    <th>Fecha</th>
-                    <th>Monto</th>
-                </tr>
-            </thead>
-            <tbody>
-                <?php foreach ($facturas as $f): ?>
-                    <tr>
-                        <td><?= $f['id_factura'] ?></td>
-                        <td><?= htmlspecialchars($f['cliente']) ?></td>
-                        <td><?= $f['fecha_factura'] ?></td>
-                        <td>$<?= number_format($f['monto'], 2) ?></td>
-                    </tr>
-                <?php endforeach; ?>
-            </tbody>
-        </table>
+    <?php foreach ($cierres_por_cajero as $cajero => $datos): ?>
+        <div class="tarjeta">
+            <div class="tarjeta-encabezado">
+                <div>
+                    <?= htmlspecialchars($cajero) ?>
 
-        <div class="total">
-            Total: $<?= number_format($total, 2) ?> | Facturas: <?= $cantidad ?>
+                    <?php
+                    $montoApertura = 0;
+                    $idEmp = $datos['id_empleado'];
+                    $resCaja = $conn->query("
+                        SELECT monto_inicial FROM caja
+                        WHERE id_empleado = $idEmp
+                        AND DATE(fecha_apertura) = '$fecha'
+                        LIMIT 1
+                    ");
+                    if ($resCaja && $resCaja->num_rows > 0) {
+                        $rowCaja = $resCaja->fetch_assoc();
+                        $montoApertura = (float)$rowCaja['monto_inicial'];
+                    }
+                     $montoApertura = 0;
+                    $estadoCaja = 'abierta';
+                    $idEmp = $datos['id_empleado'];
+
+                    $resCaja = $conn->query("
+                        SELECT monto_inicial, estado FROM caja
+                        WHERE id_empleado = $idEmp
+                        AND DATE(fecha_apertura) = '$fecha'
+                        LIMIT 1
+                    ");
+
+                    if ($resCaja && $resCaja->num_rows > 0) {
+                        $rowCaja = $resCaja->fetch_assoc();
+                        $montoApertura = (float)$rowCaja['monto_inicial'];
+                        $estadoCaja = $rowCaja['estado'];
+                    }
+
+                    $montoFinalCaja = $montoApertura + $datos['total'];
+
+                    $montoFinalCaja = $montoApertura + $datos['total'];
+                    ?>
+
+                    <div style="font-size: 13px; margin-top: 5px;">
+                        💼 Monto Inicial: <strong style="color:#007acc">COP $<?= number_format($montoApertura, 0, ',', '.') ?></strong><br>
+                        🧾 Total Ventas: <strong style="color:#28a745">COP $<?= number_format($datos['total'], 0, ',', '.') ?></strong><br>
+                        📦 Total Caja: <strong style="color:#e55300">COP $<?= number_format($montoFinalCaja, 0, ',', '.') ?></strong>
+                    </div>
+
+                    <?php
+                    $idEmp = $datos['id_empleado']; // ID del cajero actual
+
+                    // Verificar si ya se cerró la caja para ese cajero en esa fecha
+                    $resCierre = $conn->query("SELECT * FROM cierre_caja WHERE id_empleado = $idEmp AND fecha = '$fecha'");
+                    if ($resCierre && $resCierre->num_rows > 0): ?>
+                        <div style="margin-top: 10px; color: green;">
+                            ✅ Caja ya cerrada para este cajero
+                        </div>
+                    <?php else: ?>
+                        <form method="POST" id="form-cerrar-caja-<?= $idEmp ?>" style="display:inline-block; margin-top:10px;">
+                            <input type="hidden" name="cerrar_caja_total" value="1">
+                            <input type="hidden" name="id_empleado" value="<?= $idEmp ?>">
+                            <input type="hidden" name="fecha" value="<?= $fecha ?>">
+                            
+                        </form>
+                    <?php endif; ?>
+
+                    <?php if ($estadoCaja === 'abierta'): ?>
+                        <form method="POST" id="form-cerrar-caja-<?= $datos['id_empleado'] ?>" style="display:inline-block;                     margin-top:10px;">
+                            <input type="hidden" name="cerrar_caja_total" value="1">
+                            <input type="hidden" name="id_empleado" value="<?= $datos['id_empleado'] ?>">
+                            <input type="hidden" name="fecha" value="<?= $fecha ?>">
+                            <button type="button" class="btn-cerrar-caja" onclick="confirmarCerrarCaja(<?= $datos['id_empleado'] ?>)">
+                                Cerrar Caja Total
+                            </button>
+                        </form>
+                    <?php else: ?>
+                        <div style="margin-top:10px; color: green; font-weight: bold;">
+                            
+                        </div>
+                    <?php endif; ?>
+
+
+                </div>
+                <button type="button" onclick="mostrarModal('<?= md5($cajero) ?>')">Ver Detalles</button>
+            </div>
         </div>
 
-        <form method="POST">
-            <input type="hidden" name="guardar_cierre" value="1">
-            <input type="hidden" name="fecha_cierre" value="<?= $fecha ?>">
-            <input type="hidden" name="id_empleado_cierre" value="<?= $id_empleado ?>">
-            <input type="hidden" name="total_cierre" value="<?= $total ?>">
-            <input type="hidden" name="cantidad_cierre" value="<?= $cantidad ?>">
-            <button type="submit" class="btn-confirmar">✅ Confirmar Cierre de Caja</button>
-        </form>
-    <?php elseif ($id_empleado && $fecha): ?>
-        <div class="alert alert-warning mt-3">No hay facturas para este cajero en esta fecha.</div>
-    <?php endif; ?>
+        <div class="modal" id="modal-<?= md5($cajero) ?>">
+            <div class="modal-contenido">
+                <span class="cerrar" onclick="cerrarModal('<?= md5($cajero) ?>')">&times;</span>
+                <h3><?= htmlspecialchars($cajero) ?> - Detalles</h3>
+
+                <?php foreach ($datos['metodos'] as $metodo => $info): ?>
+                    <h4><?= htmlspecialchars($metodo) ?> - Total: <span style='color:green'>COP $<?= number_format($info['total'], 0, ',', '.') ?></span></h4>
+                    <table>
+                        <thead><tr><th># Factura</th><th>Cliente</th><th>Monto</th></tr></thead>
+                        <tbody>
+                        <?php foreach ($info['facturas'] as $f): ?>
+                            <?php $idUnique = 'productos-' . $f['id'] . '-' . md5($metodo . $cajero); ?>
+                            <tr>
+                                <td><?= $f['id'] ?></td>
+                                <td><?= htmlspecialchars($f['cliente']) ?></td>
+                                <td><strong style="color:green">COP $<?= number_format($f['monto'], 0, ',', '.') ?></strong></td>
+                            </tr>
+                            <tr>
+                                <td colspan="3" style="text-align: left;">
+                                    <button type="button" class="btn-ver-productos" data-target="<?= $idUnique ?>">
+                                        🧾 Ver productos vendidos
+                                    </button>
+                                    <ul id="<?= $idUnique ?>" class="productos-lista" style="display: none; margin-top: 5px; padding-left: 20px;">
+                                        <?php foreach ($f['productos'] as $p): ?>
+                                            <li><?= htmlspecialchars($p['nombre']) ?> × <?= $p['cantidad'] ?> —
+                                                <span style="color:gray">COP $<?= number_format($p['subtotal'], 0, ',', '.') ?></span>
+                                            </li>
+                                        <?php endforeach; ?>
+                                    </ul>
+                                </td>
+                            </tr>
+                        <?php endforeach; ?>
+                        </tbody>
+                    </table>
+                <?php endforeach; ?>
+
+                <h4>Total del Cajero: <span style="color:#007acc">COP $<?= number_format($datos['total'], 0, ',', '.') ?></span></h4>
+            </div>
+        </div>
+    <?php endforeach; ?>
+
+    <div class="tarjeta resumen">
+        <h3>Cierre General del Día</h3>
+        <table>
+            <thead><tr><th>Método de Pago</th><th>Total</th></tr></thead>
+            <tbody>
+                <?php foreach ($totales_generales as $metodo => $total): ?>
+                    <tr><td><?= htmlspecialchars($metodo) ?></td><td><strong>COP $<?= number_format($total, 0, ',', '.') ?></strong></td></tr>
+                <?php endforeach; ?>
+                <tr class="total"><td><strong>Total General</strong></td><td><strong style="color:green">COP $<?= number_format($total_general, 0, ',', '.') ?></strong></td></tr>
+            </tbody>
+        </table>
+    </div>
 </div>
-</body>
-<h3 style="color: #007acc;">📄 Historial de Cierres Realizados</h3>
 
-<?php
-$cierres = $conn->query("
-    SELECT c.id_cierre, c.fecha, c.total, c.cantidad_facturas, c.creado_en, e.nombre AS cajero
-    FROM cierre_caja c
-    JOIN empleados e ON c.id_empleado = e.id_empleado
-    ORDER BY c.fecha DESC, c.id_cierre DESC
-");
-?>
+<style>
+.contenedor { max-width: 100%; margin: auto; padding: 20px; font-family: sans-serif; }
+.tarjeta { background: #fff; border-radius: 8px; padding: 15px; margin-bottom: 10px; box-shadow: 0 0 5px rgba(0,0,0,0.1); }
+.tarjeta-encabezado { display: flex; justify-content: space-between; font-weight: bold; align-items: center; }
+.resumen { background: #e8f0fe; margin-top: 20px; }
+.form-filtro { display: flex; gap: 10px; align-items: center; margin-bottom: 20px; flex-wrap: wrap; }
+.form-filtro input[type="date"] { padding: 6px; border: 1px solid #ccc; border-radius: 5px; }
+.form-filtro button { background: #007acc; color: white; border: none; padding: 6px 12px; border-radius: 5px; cursor: pointer; }
+table { width: 100%; border-collapse: collapse; margin-top: 10px; }
+th, td { border: 1px solid #ccc; padding: 8px; text-align: center; }
+thead { background: #007acc; color: white; }
+.total { background: #d4edda; }
+.modal { display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.5); z-index: 1000; }
+.modal-contenido { background: #fff; margin: 10vh auto; padding: 20px; width: 90%; max-width: 700px; border-radius: 8px; max-height: 80vh; overflow-y: auto; }
+.cerrar { float: right; font-size: 24px; cursor: pointer; }
+.btn-ver-productos { background: none; border: none; color: #007acc; cursor: pointer; font-size: 14px; text-align: left; padding: 4px 0; }
+.btn-ver-productos:hover { color: #005f99; text-decoration: underline; }
+.btn-cerrar-caja {
+    background-color: #dc3545;
+    color: white;
+    border: none;
+    padding: 6px 12px;
+    border-radius: 5px;
+    cursor: pointer;
+    font-size: 14px;
+}
+.btn-cerrar-caja:hover {
+    background-color: #c82333;
+}
 
-<?php if ($cierres->num_rows > 0): ?>
-    <table style="width: 100%; border-collapse: collapse; margin-top: 20px;">
-        <thead style="background-color: #333; color: white;">
-            <tr>
-                <th style="padding: 10px;">#</th>
-                <th style="padding: 10px;">Cajero</th>
-                <th style="padding: 10px;">Fecha</th>
-                <th style="padding: 10px;">Total</th>
-                <th style="padding: 10px;">Facturas</th>
-                <th style="padding: 10px;">Registrado</th>
-            </tr>
-        </thead>
-        <tbody>
-            <?php while ($fila = $cierres->fetch_assoc()): ?>
-                <tr style="text-align: center; background-color: <?= ($fila['fecha'] == date('Y-m-d')) ? '#e6f7ff' : '#f9f9f9' ?>;">
-                    <td style="padding: 10px;"><?= $fila['id_cierre'] ?></td>
-                    <td><?= htmlspecialchars($fila['cajero']) ?></td>
-                    <td><?= $fila['fecha'] ?></td>
-                    <td>$<?= number_format($fila['total'], 2) ?></td>
-                    <td><?= $fila['cantidad_facturas'] ?></td>
-                    <td><?= $fila['creado_en'] ?></td>
-                </tr>
-            <?php endwhile; ?>
-        </tbody>
-    </table>
-<?php else: ?>
-    <p style="text-align: center; font-style: italic;">Aún no hay cierres registrados.</p>
-<?php endif; ?>
+</style>
 
-</html>
+<script>
+function mostrarModal(id) {
+    document.getElementById("modal-" + id).style.display = "block";
+}
+function cerrarModal(id) {
+    document.getElementById("modal-" + id).style.display = "none";
+}
+</script>
+
+<!-- ✅ Carga el JS para abrir/ocultar productos vendidos -->
+<script src="src/static/js/cierre_caja.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+<script>
+function confirmarCerrarCaja(idEmpleado) {
+    Swal.fire({
+        title: '¿Estás seguro?',
+        text: 'Esta acción cerrará la caja del cajero.',
+        icon: 'warning',
+        showCancelButton: true,
+        confirmButtonColor: '#d33',
+        cancelButtonColor: '#aaa',
+        confirmButtonText: 'Sí, cerrar',
+        cancelButtonText: 'Cancelar'
+    }).then((result) => {
+        if (result.isConfirmed) {
+            document.getElementById('form-cerrar-caja-' + idEmpleado).submit();
+        }
+    });
+}
+</script>
+
